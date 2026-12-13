@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ewidencja Czasu Pracy (Chmura)</title>
+  <!-- Biblioteka Supabase -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 20px auto; padding: 0 15px; background: #f4f4f9; color: #222; }
+    .card { background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 20px; }
+    .center { text-align: center; }
+    .timer { font-size: 2.5rem; font-weight: bold; margin: 15px 0; font-variant-numeric: tabular-nums; }
+    button { padding: 10px 18px; font-size: 0.95rem; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; margin: 4px; }
+    .btn-start { background: #16a34a; color: white; font-size: 1.05rem; padding: 12px 24px; }
+    .btn-stop { background: #dc2626; color: white; font-size: 1.05rem; padding: 12px 24px; }
+    .btn-save { background: #2563eb; color: white; }
+    .btn-cancel { background: #9ca3af; color: white; }
+    .btn-export { background: #0f172a; color: white; font-size: 0.85rem; padding: 8px 14px; }
+    .btn-backup { background: #475569; color: white; font-size: 0.85rem; padding: 8px 14px; }
+    .btn-edit { background: #fef08a; color: #854d0e; padding: 5px 10px; font-size: 0.8rem; }
+    .btn-del { background: #fee2e2; color: #991b1b; padding: 5px 10px; font-size: 0.8rem; }
+    
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 10px; }
+    .form-group { display: flex; flex-direction: column; text-align: left; }
+    label { font-size: 0.8rem; font-weight: 600; margin-bottom: 4px; color: #555; }
+    input { padding: 8px; border: 1px solid #ccc; border-radius: 6px; font-size: 0.95rem; }
+    
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.9rem; }
+    th, td { padding: 10px 6px; border-bottom: 1px solid #eee; text-align: left; }
+    .summary-box { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; background: #eff6ff; padding: 12px 15px; border-radius: 8px; }
+    .summary-item { font-size: 1.05rem; font-weight: bold; color: #1e40af; }
+    .money { color: #15803d; font-weight: 700; }
+    h3 { margin-top: 0; font-size: 1.1rem; color: #334155; }
+    .status-badge { display: inline-block; font-size: 0.75rem; padding: 3px 8px; border-radius: 12px; background: #dcfce7; color: #166534; font-weight: 600; margin-bottom: 8px; }
+    .backup-bar { margin-top: 15px; padding-top: 12px; border-top: 1px solid #eee; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+  </style>
+</head>
+<body>
+
+  <!-- SEKCJA STOPERA -->
+  <div class="card center">
+    <div id="syncStatus" class="status-badge">Łączenie z bazą...</div>
+    <h2 style="margin-top:0;">Bieżąca zmiana</h2>
+    <div class="timer" id="timer">00:00:00</div>
+    <button id="toggleBtn" class="btn-start" onclick="toggleWork()">Rozpocznij pracę</button>
+    <div style="margin-top: 12px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
+      <input type="text" id="liveNoteInput" placeholder="Notatka do bieżącej zmiany..." style="width: 60%; min-width: 200px;">
+      <input type="number" id="liveRateInput" step="0.5" placeholder="Stawka" style="width: 90px;" title="Stawka godzinowa (zł)" onchange="updateDefaultRate(this.value)">
+    </div>
+  </div>
+
+  <!-- SEKCJA RĘCZNEGO DODAWANIA I EDYCJI -->
+  <div class="card">
+    <h3 id="formTitle">Dodaj przepracowane godziny ręcznie</h3>
+    <input type="hidden" id="editId">
+    <div class="form-grid">
+      <div class="form-group">
+        <label>Data rozpoczęcia</label>
+        <input type="date" id="manualDate">
+      </div>
+      <div class="form-group">
+        <label>Start (godz.)</label>
+        <input type="time" id="manualStart">
+      </div>
+      <div class="form-group">
+        <label>Koniec (godz.)</label>
+        <input type="time" id="manualEnd">
+      </div>
+      <div class="form-group">
+        <label>Stawka (zł/h)</label>
+        <input type="number" id="manualRate" step="0.5" value="35">
+      </div>
+    </div>
+    <div class="form-group" style="margin-bottom: 12px;">
+      <label>Opis / Trasa / Zmiana</label>
+      <input type="text" id="manualNote" placeholder="np. Nadgodziny, trasa...">
+    </div>
+    <button class="btn-save" id="saveManualBtn" onclick="saveManualShift()">Dodaj wpis</button>
+    <button class="btn-cancel" id="cancelEditBtn" onclick="resetForm()" style="display:none;">Anuluj</button>
+  </div>
+
+  <!-- SEKCJA HISTORII -->
+  <div class="card">
+    <div class="summary-box">
+      <div>
+        <div class="summary-item" id="monthHours">Suma godzin: 0.00 h</div>
+        <div class="summary-item money" id="monthPay">Zarobek: 0.00 zł</div>
+      </div>
+      <div>
+        <input type="month" id="monthFilter" onchange="renderHistory()" style="padding: 6px; font-weight: 600;">
+        <button class="btn-export" onclick="exportCSV()">Eksport CSV</button>
+      </div>
+    </div>
+
+    <div style="overflow-x: auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Godziny</th>
+            <th>Czas</th>
+            <th>Kwota</th>
+            <th>Opis</th>
+            <th style="text-align:right;">Akcje</th>
+          </tr>
+        </thead>
+        <tbody id="historyTable"></tbody>
+      </table>
+    </div>
+
+    <div class="backup-bar">
+      <span style="font-size: 0.8rem; color: #64748b;">Synchronizacja w chmurze Supabase</span>
+      <div>
+        <button class="btn-backup" onclick="downloadBackup()">Pobierz kopię (JSON)</button>
+        <button class="btn-backup" onclick="document.getElementById('importFile').click()">Wczytaj kopię do chmury</button>
+        <input type="file" id="importFile" accept=".json" style="display:none;" onchange="importBackup(event)">
+      </div>
+    </div>
+  </div>
+
+<script>
+  // === WKLEJ TUTAJ SWOJE DANE Z SUPABASE ===
+  const SUPABASE_URL = 'https://gxsnedmsjvghacneiifj.supabase.co';
+  const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd4c25lZG1zanZnaGFjbmVpaWZqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM0MDc3MjUsImV4cCI6MjA4ODk4MzcyNX0.bgQsQyG3s5XSBwd07SDNjY3vTwBQMPhC6s-Ga2ZrsM4';
+  // ==========================================
+
+  const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  let shifts = [];
+  let activeStart = localStorage.getItem('activeStart') ? parseInt(localStorage.getItem('activeStart')) : null;
+  let defaultRate = parseFloat(localStorage.getItem('defaultRate')) || 35;
+  let timerInterval = null;
+
+  const today = new Date();
+  document.getElementById('manualDate').valueAsDate = today;
+  document.getElementById('monthFilter').value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  document.getElementById('manualRate').value = defaultRate;
+  document.getElementById('liveRateInput').value = defaultRate;
+
+  function setStatus(text, isError = false) {
+    const el = document.getElementById('syncStatus');
+    el.textContent = text;
+    el.style.background = isError ? '#fee2e2' : '#dcfce7';
+    el.style.color = isError ? '#991b1b' : '#166534';
+  }
+
+  async function loadShiftsFromCloud() {
+    setStatus('Pobieranie danych...');
+    const { data, error } = await db
+      .from('shifts')
+      .select('*')
+      .order('start_time', { ascending: false });
+
+    if (error) {
+      console.error(error);
+      setStatus('Błąd połączenia z bazą', true);
+      return;
+    }
+
+    shifts = data.map(row => ({
+      id: row.id,
+      start: row.start_time,
+      end: row.end_time,
+      rate: Number(row.rate),
+      note: row.note || ''
+    }));
+
+    setStatus('Połączono z chmurą ✓');
+    renderHistory();
+  }
+
+  function updateDefaultRate(val) {
+    const parsed = parseFloat(val);
+    if (!isNaN(parsed) && parsed >= 0) {
+      defaultRate = parsed;
+      localStorage.setItem('defaultRate', defaultRate);
+      document.getElementById('manualRate').value = defaultRate;
+      document.getElementById('liveRateInput').value = defaultRate;
+    }
+  }
+
+  function formatDuration(ms) {
+    const totalSec = Math.floor(ms / 1000);
+    const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+    const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+    const s = String(totalSec % 60).padStart(2, '0');
+    return `${h}:${m}:${s}`;
+  }
+
+  function updateTimerUI() {
+    const btn = document.getElementById('toggleBtn');
+    if (activeStart) {
+      btn.textContent = 'Zakończ pracę';
+      btn.className = 'btn-stop';
+      if (!timerInterval) {
+        timerInterval = setInterval(() => {
+          document.getElementById('timer').textContent = formatDuration(Date.now() - activeStart);
+        }, 1000);
+      }
+    } else {
+      btn.textContent = 'Rozpocznij pracę';
+      btn.className = 'btn-start';
+      clearInterval(timerInterval);
+      timerInterval = null;
+      document.getElementById('timer').textContent = '00:00:00';
+    }
+  }
+
+  async function toggleWork() {
+    if (!activeStart) {
+      activeStart = Date.now();
+      localStorage.setItem('activeStart', activeStart);
+      updateTimerUI();
+    } else {
+      const end = Date.now();
+      const note = document.getElementById('liveNoteInput').value.trim();
+      const rate = parseFloat(document.getElementById('liveRateInput').value) || defaultRate;
+      const newShift = { id: Date.now(), start_time: activeStart, end_time: end, rate: rate, note: note };
+
+      setStatus('Zapisywanie...');
+      const { error } = await db.from('shifts').insert([newShift]);
+      if (error) {
+        alert('Błąd zapisu do chmury: ' + error.message);
+        setStatus('Błąd zapisu', true);
+        return;
+      }
+
+      localStorage.removeItem('activeStart');
+      activeStart = null;
+      document.getElementById('liveNoteInput').value = '';
+      updateTimerUI();
+      await loadShiftsFromCloud();
+    }
+  }
+
+  async function saveManualShift() {
+    const dateVal = document.getElementById('manualDate').value;
+    const startVal = document.getElementById('manualStart').value;
+    const endVal = document.getElementById('manualEnd').value;
+    const rateVal = parseFloat(document.getElementById('manualRate').value) || defaultRate;
+    const noteVal = document.getElementById('manualNote').value.trim();
+    const editId = document.getElementById('editId').value;
+
+    if (!dateVal || !startVal || !endVal) {
+      alert('Uzupełnij datę oraz godziny rozpoczęcia i zakończenia.');
+      return;
+    }
+
+    const startTimestamp = new Date(`${dateVal}T${startVal}`).getTime();
+    let endTimestamp = new Date(`${dateVal}T${endVal}`).getTime();
+
+    if (endTimestamp <= startTimestamp) {
+      endTimestamp += 24 * 60 * 60 * 1000;
+    }
+
+    setStatus('Zapisywanie...');
+    if (editId) {
+      const { error } = await db
+        .from('shifts')
+        .update({ start_time: startTimestamp, end_time: endTimestamp, rate: rateVal, note: noteVal })
+        .eq('id', Number(editId));
+
+      if (error) { alert('Błąd edycji: ' + error.message); return; }
+    } else {
+      const { error } = await db
+        .from('shifts')
+        .insert([{ id: Date.now(), start_time: startTimestamp, end_time: endTimestamp, rate: rateVal, note: noteVal }]);
+
+      if (error) { alert('Błąd dodawania: ' + error.message); return; }
+    }
+
+    resetForm();
+    await loadShiftsFromCloud();
+  }
+
+  function editShift(id) {
+    const shift = shifts.find(s => s.id === id);
+    if (!shift) return;
+
+    const startD = new Date(shift.start);
+    const endD = new Date(shift.end);
+
+    const year = startD.getFullYear();
+    const month = String(startD.getMonth() + 1).padStart(2, '0');
+    const day = String(startD.getDate()).padStart(2, '0');
+
+    document.getElementById('editId').value = shift.id;
+    document.getElementById('manualDate').value = `${year}-${month}-${day}`;
+    document.getElementById('manualStart').value = startD.toTimeString().slice(0, 5);
+    document.getElementById('manualEnd').value = endD.toTimeString().slice(0, 5);
+    document.getElementById('manualRate').value = shift.rate !== undefined ? shift.rate : defaultRate;
+    document.getElementById('manualNote').value = shift.note;
+
+    document.getElementById('formTitle').textContent = 'Edytuj wpis';
+    document.getElementById('saveManualBtn').textContent = 'Zapisz zmiany';
+    document.getElementById('cancelEditBtn').style.display = 'inline-block';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function resetForm() {
+    document.getElementById('editId').value = '';
+    document.getElementById('manualDate').valueAsDate = new Date();
+    document.getElementById('manualStart').value = '';
+    document.getElementById('manualEnd').value = '';
+    document.getElementById('manualRate').value = defaultRate;
+    document.getElementById('manualNote').value = '';
+
+    document.getElementById('formTitle').textContent = 'Dodaj przepracowane godziny ręcznie';
+    document.getElementById('saveManualBtn').textContent = 'Dodaj wpis';
+    document.getElementById('cancelEditBtn').style.display = 'none';
+  }
+
+  async function deleteShift(id) {
+    if (confirm('Usunąć ten wpis z chmury?')) {
+      setStatus('Usuwanie...');
+      const { error } = await db.from('shifts').delete().eq('id', id);
+      if (error) { alert('Błąd usuwania: ' + error.message); return; }
+      if (document.getElementById('editId').value == id) resetForm();
+      await loadShiftsFromCloud();
+    }
+  }
+
+  function renderHistory() {
+    const tbody = document.getElementById('historyTable');
+    tbody.innerHTML = '';
+    
+    const filterVal = document.getElementById('monthFilter').value;
+    let totalMs = 0;
+    let totalPay = 0;
+
+    shifts.forEach(s => {
+      const startD = new Date(s.start);
+      const endD = new Date(s.end);
+      const shiftMonth = `${startD.getFullYear()}-${String(startD.getMonth() + 1).padStart(2, '0')}`;
+
+      if (filterVal && shiftMonth !== filterVal) return;
+
+      const diff = s.end - s.start;
+      const hours = diff / 3600000;
+      const rate = s.rate !== undefined ? s.rate : defaultRate;
+      const pay = hours * rate;
+
+      totalMs += diff;
+      totalPay += pay;
+
+      const dateStr = startD.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      const timeRange = `${startD.toTimeString().slice(0,5)} - ${endD.toTimeString().slice(0,5)}`;
+
+      tbody.innerHTML += `
+        <tr>
+          <td>${dateStr}</td>
+          <td>${timeRange}</td>
+          <td><b>${hours.toFixed(2)} h</b></td>
+          <td class="money">${pay.toFixed(2)} zł</td>
+          <td>${s.note || '-'}</td>
+          <td style="text-align:right; white-space:nowrap;">
+            <button class="btn-edit" onclick="editShift(${s.id})">Edytuj</button>
+            <button class="btn-del" onclick="deleteShift(${s.id})">X</button>
+          </td>
+        </tr>`;
+    });
+
+    document.getElementById('monthHours').textContent = `Suma godzin: ${(totalMs / 3600000).toFixed(2)} h`;
+    document.getElementById('monthPay').textContent = `Zarobek: ${totalPay.toFixed(2)} zł`;
+  }
+
+  function exportCSV() {
+    const filterVal = document.getElementById('monthFilter').value;
+    let csv = 'Data;Start;Koniec;Godziny;Stawka (zl);Kwota (zl);Notatka\n';
+    
+    shifts.forEach(s => {
+      const startD = new Date(s.start);
+      const shiftMonth = `${startD.getFullYear()}-${String(startD.getMonth() + 1).padStart(2, '0')}`;
+      if (filterVal && shiftMonth !== filterVal) return;
+
+      const endD = new Date(s.end);
+      const hoursNum = (s.end - s.start) / 3600000;
+      const rate = s.rate !== undefined ? s.rate : defaultRate;
+      const payNum = hoursNum * rate;
+
+      csv += `${startD.toLocaleDateString('pl-PL')};${startD.toTimeString().slice(0,5)};${endD.toTimeString().slice(0,5)};${hoursNum.toFixed(2).replace('.', ',')};${rate.toFixed(2).replace('.', ',')};${payNum.toFixed(2).replace('.', ',')};"${s.note}"\n`;
+    });
+
+    const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `czas_pracy_${filterVal || 'wszystko'}.csv`;
+    link.click();
+  }
+
+  function downloadBackup() {
+    const dataStr = JSON.stringify({ shifts, defaultRate }, null, 2);
+    const blob = new Blob([dataStr], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `kopia_godzin_${new Date().toISOString().slice(0,10)}.json`;
+    link.click();
+  }
+
+  async function importBackup(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async function(e) {
+      try {
+        const data = JSON.parse(e.target.result);
+        if (Array.isArray(data.shifts)) {
+          setStatus('Wysyłanie kopii do chmury...');
+          const rows = data.shifts.map(s => ({
+            id: s.id,
+            start_time: s.start,
+            end_time: s.end,
+            rate: s.rate || defaultRate,
+            note: s.note || ''
+          }));
+          const { error } = await db.from('shifts').upsert(rows);
+          if (error) throw error;
+          await loadShiftsFromCloud();
+          alert('Dane z kopii zostały wysłane do chmury!');
+        }
+      } catch (err) {
+        alert('Błąd podczas importu: ' + err.message);
+      }
+      event.target.value = '';
+    };
+    reader.readAsText(file);
+  }
+
+  updateTimerUI();
+  loadShiftsFromCloud();
+</script>
+</body>
+</html>
