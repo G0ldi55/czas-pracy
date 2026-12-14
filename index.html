@@ -169,7 +169,6 @@
       defaultRate = parsed;
       localStorage.setItem('defaultRate', defaultRate);
       document.getElementById('manualRate').value = defaultRate;
-      document.getElementById('liveRateInput').value = defaultRate;
     }
   }
 
@@ -202,7 +201,7 @@
 
   async function toggleWork() {
     if (!activeStart) {
-      activeStart = Date.now();
+      activeStart = Date.now();          
       localStorage.setItem('activeStart', activeStart);
       updateTimerUI();
     } else {
