@@ -2,18 +2,29 @@
 <html lang="pl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Ewidencja Czasu Pracy (Chmura)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Czas Pracy</title>
+
+  <!-- Tryb pełnoekranowy dla iPhone (iOS PWA) -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Czas Pracy">
+  <meta name="theme-color" content="#1e40af">
+  <link id="appleIcon" rel="apple-touch-icon" sizes="180x180">
+
   <!-- Biblioteka Supabase -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 20px auto; padding: 0 15px; background: #f4f4f9; color: #222; }
-    .card { background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 20px; }
-    .center { text-align: center; }
-    .timer { font-size: 2.5rem; font-weight: bold; margin: 15px 0; font-variant-numeric: tabular-nums; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: calc(16px + env(safe-area-inset-top)) 15px calc(24px + env(safe-area-inset-bottom)) 15px;
+      background: #f4f4f9;
+      color: #222;
+    }
+    .card { background: #fff; padding: 20px; border-radius: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 18px; }
     button { padding: 10px 18px; font-size: 0.95rem; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; margin: 4px; }
-    .btn-start { background: #16a34a; color: white; font-size: 1.05rem; padding: 12px 24px; }
-    .btn-stop { background: #dc2626; color: white; font-size: 1.05rem; padding: 12px 24px; }
     .btn-save { background: #2563eb; color: white; }
     .btn-cancel { background: #9ca3af; color: white; }
     .btn-export { background: #0f172a; color: white; font-size: 0.85rem; padding: 8px 14px; }
@@ -24,7 +35,7 @@
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 10px; }
     .form-group { display: flex; flex-direction: column; text-align: left; }
     label { font-size: 0.8rem; font-weight: 600; margin-bottom: 4px; color: #555; }
-    input { padding: 8px; border: 1px solid #ccc; border-radius: 6px; font-size: 0.95rem; }
+    input { padding: 8px; border: 1px solid #ccc; border-radius: 6px; font-size: 16px; }
     
     table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.9rem; }
     th, td { padding: 10px 6px; border-bottom: 1px solid #eee; text-align: left; }
@@ -32,14 +43,13 @@
     .summary-item { font-size: 1.05rem; font-weight: bold; color: #1e40af; }
     .money { color: #15803d; font-weight: 700; }
     h3 { margin-top: 0; font-size: 1.1rem; color: #334155; }
-    .status-badge { display: inline-block; font-size: 0.75rem; padding: 3px 8px; border-radius: 12px; background: #dcfce7; color: #166534; font-weight: 600; margin-bottom: 8px; }
+    .status-badge { display: inline-block; font-size: 0.75rem; padding: 4px 10px; border-radius: 12px; background: #dcfce7; color: #166534; font-weight: 600; }
     .backup-bar { margin-top: 15px; padding-top: 12px; border-top: 1px solid #eee; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
   </style>
 </head>
 <body>
 
-  <!-- SEKCJA STOPERA -->
-<div style="text-align: center; margin-bottom: 12px;">
+  <div style="text-align: center; margin-bottom: 14px;">
     <div id="syncStatus" class="status-badge">Łączenie z bazą...</div>
   </div>
 
@@ -62,7 +72,7 @@
       </div>
       <div class="form-group">
         <label>Stawka (zł/h)</label>
-        <input type="number" id="manualRate" step="0.5" value="35">
+        <input type="number" id="manualRate" step="0.5" value="35" onchange="updateDefaultRate(this.value)">
       </div>
     </div>
     <div class="form-group" style="margin-bottom: 12px;">
@@ -77,7 +87,7 @@
   <div class="card">
     <div class="summary-box">
       <div>
-        <div class="summary-item" id="monthHours">Suma godzin: 0.00 h</div>
+        <div class="summary-item" id="monthHours">Suma godzin: 0 h 00 min</div>
         <div class="summary-item money" id="monthPay">Zarobek: 0.00 zł</div>
       </div>
       <div>
@@ -113,6 +123,41 @@
   </div>
 
 <script>
+  // Generowanie ikony zegara PNG (180x180) dla iPhone'a
+  (function generateAppIcon() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 180;
+    canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+
+    const grad = ctx.createLinearGradient(0, 0, 180, 180);
+    grad.addColorStop(0, '#2563eb');
+    grad.addColorStop(1, '#1e3a8a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 180, 180);
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(90, 90, 54, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(90, 90);
+    ctx.lineTo(90, 56);
+    ctx.moveTo(90, 90);
+    ctx.lineTo(116, 90);
+    ctx.stroke();
+
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath();
+    ctx.arc(134, 46, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    document.getElementById('appleIcon').href = canvas.toDataURL('image/png');
+  })();
+
   // === WKLEJ TUTAJ SWOJE DANE Z SUPABASE ===
   const SUPABASE_URL = 'https://gxsnedmsjvghacneiifj.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_pHV-iuTr3wR9FEIzHX-pNw_rkwA_Rz5';
@@ -121,15 +166,12 @@
   const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
   let shifts = [];
-  let activeStart = localStorage.getItem('activeStart') ? parseInt(localStorage.getItem('activeStart')) : null;
   let defaultRate = parseFloat(localStorage.getItem('defaultRate')) || 35;
-  let timerInterval = null;
 
   const today = new Date();
   document.getElementById('manualDate').valueAsDate = today;
   document.getElementById('monthFilter').value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
   document.getElementById('manualRate').value = defaultRate;
-  document.getElementById('liveRateInput').value = defaultRate;
 
   function setStatus(text, isError = false) {
     const el = document.getElementById('syncStatus');
@@ -172,58 +214,11 @@
     }
   }
 
-  function formatDuration(ms) {
-    const totalSec = Math.floor(ms / 1000);
-    const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
-    const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
-    const s = String(totalSec % 60).padStart(2, '0');
-    return `${h}:${m}:${s}`;
-  }
-
-  function updateTimerUI() {
-    const btn = document.getElementById('toggleBtn');
-    if (activeStart) {
-      btn.textContent = 'Zakończ pracę';
-      btn.className = 'btn-stop';
-      if (!timerInterval) {
-        timerInterval = setInterval(() => {
-          document.getElementById('timer').textContent = formatDuration(Date.now() - activeStart);
-        }, 1000);
-      }
-    } else {
-      btn.textContent = 'Rozpocznij pracę';
-      btn.className = 'btn-start';
-      clearInterval(timerInterval);
-      timerInterval = null;
-      document.getElementById('timer').textContent = '00:00:00';
-    }
-  }
-
-  async function toggleWork() {
-    if (!activeStart) {
-      activeStart = Date.now();          
-      localStorage.setItem('activeStart', activeStart);
-      updateTimerUI();
-    } else {
-      const end = Date.now();
-      const note = document.getElementById('liveNoteInput').value.trim();
-      const rate = parseFloat(document.getElementById('liveRateInput').value) || defaultRate;
-      const newShift = { id: Date.now(), start_time: activeStart, end_time: end, rate: rate, note: note };
-
-      setStatus('Zapisywanie...');
-      const { error } = await db.from('shifts').insert([newShift]);
-      if (error) {
-        alert('Błąd zapisu do chmury: ' + error.message);
-        setStatus('Błąd zapisu', true);
-        return;
-      }
-
-      localStorage.removeItem('activeStart');
-      activeStart = null;
-      document.getElementById('liveNoteInput').value = '';
-      updateTimerUI();
-      await loadShiftsFromCloud();
-    }
+  function formatHoursMinutes(ms) {
+    const totalMinutes = Math.round(ms / 60000);
+    const h = Math.floor(totalMinutes / 60);
+    const m = totalMinutes % 60;
+    return `${h} h ${String(m).padStart(2, '0')} min`;
   }
 
   async function saveManualShift() {
@@ -313,13 +308,6 @@
     }
   }
 
-  function formatHoursMinutes(ms) {
-  const totalMinutes = Math.round(ms / 60000);
-    const h = Math.floor(totalMinutes / 60);
-    const m = totalMinutes % 60;
-    return `${h} h ${String(m).padStart(2, '0')} min`;
-  }
-
   function renderHistory() {
     const tbody = document.getElementById('historyTable');
     tbody.innerHTML = '';
@@ -361,7 +349,8 @@
     });
 
     document.getElementById('monthHours').textContent = `Suma godzin: ${formatHoursMinutes(totalMs)}`;
-    document.getElementById('monthPay').textContent = `Zarobek: ${totalPay.toFixed(2)} zł`;}
+    document.getElementById('monthPay').textContent = `Zarobek: ${totalPay.toFixed(2)} zł`;
+  }
 
   function exportCSV() {
     const filterVal = document.getElementById('monthFilter').value;
@@ -425,7 +414,6 @@
     reader.readAsText(file);
   }
 
-  updateTimerUI();
   loadShiftsFromCloud();
 </script>
 </body>
